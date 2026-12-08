@@ -28,6 +28,10 @@ export default class CfFieldInputDateComponent extends Component {
   onReady(_selectedDates, _dateStr, flatpickrRef) {
     this.flatpickrRef = flatpickrRef;
 
+    // Flatpickr also applies allowInvalidPreload when parsing manual input.
+    // So when the picker is ready, disable the option again.
+    flatpickrRef.config.allowInvalidPreload = false;
+
     // Flatpickr generates an alternative input field (altInput) that does not
     // copy over all attributes from the original input field. This fails in
     // accessibility checks when using aria attributes to account for a11y

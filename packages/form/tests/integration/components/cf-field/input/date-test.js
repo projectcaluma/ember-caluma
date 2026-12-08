@@ -95,6 +95,70 @@ module("Integration | Component | cf-field/input/date", function (hooks) {
     assert.dom(".ember-flatpickr-input.flatpickr-input").hasValue("2021-03-25");
   });
 
+  test("it shows a saved date before the minimum and validates manually entered dates", async function (assert) {
+    setLocale("en-us");
+    this.field = { answer: { value: "2021-09-10" } };
+    this.value = this.field.answer.value;
+
+    await render(hbs`
+      <CfField::Input::Date
+        @field={{this.field}}
+        @minDate="2021-10-01"
+        @onSave={{fn (mut this.value)}}
+      />
+    `);
+
+    assert.dom(".ember-flatpickr-input.input").hasValue("09/10/2021");
+    assert.dom(".ember-flatpickr-input.flatpickr-input").hasValue("2021-09-10");
+
+    // Reject a date before the minimum.
+    await fillIn(".ember-flatpickr-input.input", "09/11/2021");
+    await blur();
+    assert.strictEqual(this.value, null);
+    assert.dom(".ember-flatpickr-input.input").hasValue("");
+
+    // Accept the minimum date.
+    await fillIn(".ember-flatpickr-input.input", "10/01/2021");
+    await blur();
+    assert.strictEqual(this.value, "2021-10-01");
+    assert.dom(".ember-flatpickr-input.input").hasValue("10/01/2021");
+
+    // Reject unparseable text after changing the date.
+    await fillIn(".ember-flatpickr-input.input", "not-a-date");
+    await blur();
+    assert.strictEqual(this.value, null);
+    assert.dom(".ember-flatpickr-input.input").hasValue("");
+    assert.dom(".ember-flatpickr-input.flatpickr-input").hasValue("");
+  });
+
+  test("it shows a saved date outside the allowlist and accepts an allowed past date", async function (assert) {
+    setLocale("en-us");
+    this.field = { answer: { value: "2021-09-10" } };
+    this.value = this.field.answer.value;
+
+    await render(hbs`
+      <CfField::Input::Date
+        @field={{this.field}}
+        @enable={{array "2021-09-09" "2021-09-13"}}
+        @onSave={{fn (mut this.value)}}
+      />
+    `);
+
+    assert.dom(".ember-flatpickr-input.input").hasValue("09/10/2021");
+
+    // Reject a date outside the allowlist.
+    await fillIn(".ember-flatpickr-input.input", "09/11/2021");
+    await blur();
+    assert.strictEqual(this.value, null);
+    assert.dom(".ember-flatpickr-input.input").hasValue("");
+
+    // Accept an allowed past date.
+    await fillIn(".ember-flatpickr-input.input", "09/09/2021");
+    await blur();
+    assert.strictEqual(this.value, "2021-09-09");
+    assert.dom(".ember-flatpickr-input.input").hasValue("09/09/2021");
+  });
+
   test("it renders a11y relevant properties on the alt input field", async function (assert) {
     this.field = { labelId: "field-1:label" };
 
