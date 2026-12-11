@@ -114,14 +114,7 @@ export default class CfFieldInputTableComponent extends Component {
    * @return {Promise<Void>}
    */
   async deleteRow(document) {
-    const remainingDocuments = (this.args.field.answer.value ?? []).filter(
-      (doc) => doc.pk !== document.pk,
-    );
-
-    // remove row from table
-    await this.args.onSave(remainingDocuments);
-
-    // delete row document
+    // Delete row document
     await this.apollo.mutate({
       mutation: removeDocumentMutation,
       variables: { input: { document: document.uuid } },
@@ -129,6 +122,9 @@ export default class CfFieldInputTableComponent extends Component {
 
     // Remove orphaned document from Caluma store.
     this.calumaStore.delete(document.pk);
+
+    // Refresh values from the database
+    await this.args.field.refreshAnswer.perform();
   }
 
   delete = task({ drop: true }, async (document) => {

@@ -367,21 +367,14 @@ module("Integration | Component | cf-field/input/table", function (hooks) {
     });
 
     test("it can delete a row", async function (assert) {
-      assert.expect(3);
+      assert.expect(1);
 
-      this.save = (value) => {
-        assert.strictEqual(value.length, 0);
-        assert.step("save");
-      };
-
-      await render(
-        hbs`<CfField::Input::Table @field={{this.field}} @onSave={{this.save}} />`,
-      );
+      await render(hbs`<CfField::Input::Table @field={{this.field}}  />`);
 
       await click("[data-test-delete-row]");
       await click("button[autofocus]");
 
-      assert.verifySteps(["save"]);
+      assert.strictEqual(this.field.answer.value.length, 0);
     });
   });
 });
