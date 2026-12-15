@@ -322,6 +322,24 @@ module("Integration | Component | compare", function (hooks) {
       .isChecked();
   });
 
+  test("matches recreated rows once and reserves retained rows by ID", function (assert) {
+    this.field = this.findField("table");
+    const [first, second] = cloneDeep(this.field.answer.historical.tableValue);
+    first.answers.edges[0].node.historyId = "new-revision";
+    this.set("field.question.raw.rowForm", first.form);
+    this.set("field.answer.raw.tableValue", [
+      { ...first, id: btoa("Document:new-first"), historyType: "~" },
+      { ...first, id: btoa("Document:duplicate-first"), historyType: "~" },
+      { ...second, id: btoa("Document:duplicate-second"), historyType: "~" },
+      second,
+    ]);
+
+    assert.deepEqual(
+      this.field.answer.value.map((row) => row.raw.historyType),
+      ["=", "+", "+", "="],
+    );
+  });
+
   test("marks rows missing from the later table as removed", async function (assert) {
     this.field = this.findField("table");
     const rows = cloneDeep(this.field.answer.historical.tableValue);
