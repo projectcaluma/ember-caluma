@@ -185,6 +185,7 @@ module("Integration | Component | compare", function (hooks) {
       hbs`<CfField @field={{this.field}} @compare={{this.compare}}/>`,
     );
     assert.dom(`[name="${this.field.pk}"]`).hasValue("2.2");
+    assert.dom(`.combined-diff`).exists();
     assert.dom(`.uk-input .diff-from-version`).hasText("1.1");
     assert.dom(`.uk-input .diff-to-version`).hasText("2.2");
   });
@@ -213,6 +214,7 @@ module("Integration | Component | compare", function (hooks) {
     );
 
     assert.dom(`[name="${this.field.pk}"]`).hasValue("4.4");
+    assert.dom(`.combined-diff`).exists();
     assert.dom(`.uk-input .diff-from-version`).hasText("2.2");
     assert.dom(`.uk-input .diff-to-version`).hasText("4.4");
   });
