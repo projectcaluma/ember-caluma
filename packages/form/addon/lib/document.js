@@ -68,7 +68,8 @@ export default class Document extends Base {
     this.fieldsets = this.raw.forms.map((form) => {
       return associateDestroyableChild(
         this,
-        this.calumaStore.find(`${this.pk}:Form:${form.slug}`) ||
+        (!this.calumaStore.isHistorical(this) &&
+          this.calumaStore.find(`${this.pk}:Form:${form.slug}`)) ||
           new (owner.factoryFor("caluma-model:fieldset").class)({
             raw: {
               form,

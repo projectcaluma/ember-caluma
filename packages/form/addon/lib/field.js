@@ -133,12 +133,14 @@ export default class Field extends Base {
           historical: null,
           ...rawHistorical,
         },
+        historical: this.raw.historicalAnswer,
         field: this,
         owner,
       });
     } else {
       answer =
-        this.calumaStore.find(`Answer:${decodeId(this.raw.answer.id)}`) ||
+        (!this.calumaStore.isHistorical(this) &&
+          this.calumaStore.find(`Answer:${decodeId(this.raw.answer.id)}`)) ||
         new Answer({
           raw: this.raw.answer,
           historical: this.raw.historicalAnswer,

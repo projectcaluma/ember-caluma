@@ -50,18 +50,24 @@ export default class Fieldset extends Base {
     const owner = getOwner(this);
 
     const fields = this.raw.form.questions.map((question) => {
+      const sameQuestion = (answer) => answer?.question?.slug === question.slug;
+
+      const answer = this.raw.answers.find(sameQuestion);
+      const historicalAnswer = this.raw.historicalAnswers?.find(sameQuestion);
+
       return associateDestroyableChild(
         this,
-        this.calumaStore.find(`${this.pk}:Question:${question.slug}`) ||
+        // Check that neither of the answers are historical
+        // since fields with no answers are non-historical,
+        // but still part of a HistoricalDocument
+        (!this.calumaStore.isHistorical(answer) &&
+          !this.calumaStore.isHistorical(historicalAnswer) &&
+          this.calumaStore.find(`${this.pk}:Question:${question.slug}`)) ||
           new (owner.factoryFor("caluma-model:field").class)({
             raw: {
               question,
-              answer: this.raw.answers.find(
-                (answer) => answer?.question?.slug === question.slug,
-              ),
-              historicalAnswer: this.raw.historicalAnswers?.find(
-                (answer) => answer?.question?.slug === question.slug,
-              ),
+              answer,
+              historicalAnswer,
             },
             fieldset: this,
             owner,

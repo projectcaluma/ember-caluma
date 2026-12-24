@@ -10,6 +10,18 @@ export default class CalumaStoreService extends Service {
     this._store = new Map();
   }
 
+  isHistorical(obj) {
+    if (!obj) return;
+
+    const historyRegex = new RegExp("^Historical");
+    return (
+      historyRegex.test(obj?.__typename) ||
+      historyRegex.test(obj?.raw?.__typename) ||
+      historyRegex.test(obj?.raw?.answer?.__typename) ||
+      (obj?.raw?.answers || []).some((a) => historyRegex.test(a?.__typename))
+    );
+  }
+
   push(obj) {
     assert(
       `Object must have an \`pk\` in order to be pushed into the store`,
@@ -19,12 +31,7 @@ export default class CalumaStoreService extends Service {
     // Do not use the store for historical objects, because in the diff
     // view we switch between different versions of the same object
     // with the same ID, which should not be retrieved from the store.
-    const historyRegex = new RegExp("^Historical");
-    if (
-      historyRegex.test(obj?.raw?.__typename) ||
-      historyRegex.test(obj?.raw?.answer?.__typename) ||
-      (obj?.raw?.answers || []).some((a) => historyRegex.test(a?.__typename))
-    ) {
+    if (this.isHistorical(obj)) {
       return false;
     }
 
