@@ -139,7 +139,8 @@ export default class Field extends Base {
       });
     } else {
       answer =
-        this.calumaStore.find(`Answer:${decodeId(this.raw.answer.id)}`) ||
+        (!this.calumaStore.isHistorical(this) &&
+          this.calumaStore.find(`Answer:${decodeId(this.raw.answer.id)}`)) ||
         new Answer({
           raw: this.raw.answer,
           historical: this.raw.historicalAnswer,
