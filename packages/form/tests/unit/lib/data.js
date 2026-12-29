@@ -202,7 +202,7 @@ const answers = {
           slug: "question-2",
         },
         stringValue: "test answer 2",
-        __typename: "TextareaAnswer",
+        __typename: "StringAnswer",
       },
     },
     {

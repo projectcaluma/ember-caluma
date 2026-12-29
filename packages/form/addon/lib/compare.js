@@ -1,7 +1,6 @@
 import { isEmpty } from "@ember/utils";
 import isEqual from "lodash.isequal";
 
-import { decodeId } from "@projectcaluma/ember-core/helpers/decode-id";
 import { parseDocument } from "@projectcaluma/ember-form/lib/parsers";
 
 /**
@@ -43,6 +42,7 @@ export function filterTableAnswer(answer) {
 
   // drop all non-relevant fields for value comparison.
   delete v.__typename;
+  delete v.historyId;
   delete v.historyDate;
   delete v.historyType;
   delete v.historyUserId;
@@ -67,7 +67,6 @@ export function filterTableAnswer(answer) {
  */
 export function comparableDocument(doc) {
   return {
-    id: doc.id,
     answers: {
       edges: doc.answers.edges
         .map((answer) => ({
@@ -104,58 +103,44 @@ export function compareTableDocument(docA, docB) {
 export function historicalTableValue(owner, field, value, historicalValue) {
   const Document = owner.factoryFor("caluma-model:document").class;
 
-  return (
-    value
-      .map((document) => {
-        let historyType = document.historyType;
+  const historicalById = new Map(historicalValue.map((row) => [row.id, row]));
+  const currentIds = new Set(value.map((row) => row.id));
+  const unmatched = historicalValue.filter((row) => !currentIds.has(row.id));
 
-        // find corresponding historical document to compare.
-        const historicalDocument = historicalValue?.find(
-          (histDoc) => histDoc.id === document.id,
-        );
+  function createRow(document, historicalDocument, historyType) {
+    return new Document({
+      raw: parseDocument({
+        ...document,
+        historicalAnswers: historicalDocument?.answers,
+        historyType,
+      }),
+      parentDocument: field.document,
+      historicalDocument: historicalDocument
+        ? parseDocument(historicalDocument)
+        : undefined,
+      owner,
+    });
+  }
 
-        // if the document is marked as removed and there is no historical counterpart,
-        // we skip it from the diff view. (the original document does not
-        // include documents that were removed before the historical snapshot).
-        if (historyType === "-" && !historicalDocument) {
-          return false;
-        }
+  const rows = value.map((document) => {
+    const previous = historicalById.get(document.id);
+    if (previous) {
+      const unchanged = compareTableDocument(previous, document);
+      return createRow(document, previous, unchanged ? "=" : "~");
+    }
 
-        if (historyType === "~") {
-          if (!historicalDocument) {
-            // If a document is marked as modified, but has no historical counterpart,
-            // it means it was added as a new document in the current set.
-            // If there is another document in the historical set with identical
-            // flat table values, we treat this as an unchanged document.
-            // (when re-added the same with a different id)
-            historyType = historicalValue?.find(
-              (histDoc) =>
-                decodeId(histDoc.id) !== decodeId(document.id) &&
-                compareTableDocument(histDoc, document),
-            )
-              ? "="
-              : "+";
-          } else if (compareTableDocument(document, historicalDocument)) {
-            // If the modified document has identical flat table values
-            // to the historical document, we treat it as identical.
-            historyType = "=";
-          }
-        }
+    // A table can be rebuilt with new IDs. Match each missing row only once
+    // and never consume a row that still exists under its original ID.
+    const index = unmatched.findIndex((row) =>
+      compareTableDocument(row, document),
+    );
+    if (index !== -1) {
+      const [replacement] = unmatched.splice(index, 1);
+      return createRow(document, replacement, "=");
+    }
 
-        return new Document({
-          raw: parseDocument({
-            ...document,
-            historicalAnswers: historicalDocument?.answers,
-            historyType,
-          }),
-          parentDocument: field.document,
-          historicalDocument: historicalDocument
-            ? parseDocument(historicalDocument)
-            : undefined,
-          owner,
-        });
-      })
-      // filter out dropped documents;
-      .filter(Boolean)
-  );
+    return createRow(document, undefined, "+");
+  });
+
+  return [...rows, ...unmatched.map((row) => createRow(row, row, "-"))];
 }

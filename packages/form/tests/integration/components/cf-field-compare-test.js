@@ -1,13 +1,17 @@
-import { render } from "@ember/test-helpers";
+import { render, settled } from "@ember/test-helpers";
 import { hbs } from "ember-cli-htmlbars";
 import { setupMirage } from "ember-cli-mirage/test-support";
 import cloneDeep from "lodash.clonedeep";
 import { module, test } from "qunit";
 
 import { decodeId } from "@projectcaluma/ember-core/helpers/decode-id";
+import { NavigationItem } from "@projectcaluma/ember-form/lib/navigation";
 import { parseDocument } from "@projectcaluma/ember-form/lib/parsers";
 import { setupRenderingTest } from "dummy/tests/helpers";
-import { rawHistoricalDocumentWithCase } from "dummy/tests/unit/lib/data";
+import {
+  rawDocumentWithCase,
+  rawHistoricalDocumentWithCase,
+} from "dummy/tests/unit/lib/data";
 
 module("Integration | Component | compare", function (hooks) {
   setupRenderingTest(hooks);
@@ -84,14 +88,15 @@ module("Integration | Component | compare", function (hooks) {
       }),
     );
 
-    this.rawDocument = new (this.owner.factoryFor(
-      "caluma-model:document",
-    ).class)({
-      raw: parseDocument(this.rawHistoricalDocument),
-      historicalDocument: parseDocument(this.rawHistoricalDocument),
-      compare: this.compare,
-      owner: this.owner,
-    });
+    const Document = this.owner.factoryFor("caluma-model:document").class;
+    this.buildComparison = () =>
+      new Document({
+        raw: parseDocument(this.rawHistoricalDocument),
+        historicalDocument: parseDocument(this.rawHistoricalDocument),
+        compare: this.compare,
+        owner: this.owner,
+      });
+    this.rawDocument = this.buildComparison();
     this.documentId = decodeId(this.rawHistoricalDocument.id);
 
     this.findField = (questionSlug) => {
@@ -99,6 +104,84 @@ module("Integration | Component | compare", function (hooks) {
         (f) => f.raw.question.slug === questionSlug,
       );
     };
+  });
+
+  test("compare mode caches only definitions and ignores cached regular answers", function (assert) {
+    const store = this.owner.lookup("service:caluma-store");
+    const historicalField = this.findField("question-1");
+    const { fieldset, question, answer } = historicalField;
+    const { form } = fieldset;
+
+    // With an empty cache, compare mode stores only the form and question.
+    assert.strictEqual(store.find(form.storeKey), form);
+    assert.strictEqual(store.find(question.storeKey), question);
+    assert.strictEqual(store.find(this.rawDocument.storeKey), null);
+    assert.strictEqual(store.find(fieldset.storeKey), null);
+    assert.strictEqual(store.find(historicalField.storeKey), null);
+    assert.strictEqual(store.find(answer.storeKey), null);
+
+    // Cache the regular document with a changed answer and a new answer.
+    const Document = this.owner.factoryFor("caluma-model:document").class;
+    const regular = new Document({
+      raw: parseDocument({
+        ...rawDocumentWithCase,
+        id: this.rawHistoricalDocument.id,
+      }),
+      owner: this.owner,
+    });
+    const regularField = regular.findField("question-1");
+    regularField.answer.value = "regular answer";
+    assert.strictEqual(regular.findField("question-2").value, "test answer 2");
+
+    assert.strictEqual(store.find(regular.storeKey), regular);
+    assert.strictEqual(
+      store.find(regularField.fieldset.storeKey),
+      regularField.fieldset,
+    );
+    assert.strictEqual(store.find(regularField.storeKey), regularField);
+    assert.strictEqual(
+      store.find(regularField.answer.storeKey),
+      regularField.answer,
+    );
+
+    // Both revisions had only the original answer to question-1.
+    this.rawHistoricalDocument.answers.edges = [
+      {
+        node: { ...historicalField.raw.answer, id: regularField.answer.raw.id },
+      },
+    ];
+    const comparison = this.buildComparison();
+
+    // The same answer ID must still yield the historical value.
+    const changed = comparison.findField("question-1");
+    assert.strictEqual(changed.value, "test answer");
+    assert.strictEqual(changed.historicalValue, "test answer");
+
+    // Neither revision should pick up the newly cached answer.
+    const unanswered = comparison.findField("question-2");
+    assert.strictEqual(unanswered.value, null);
+    assert.strictEqual(unanswered.historicalValue, undefined);
+  });
+
+  test("navigation ignores changes to hidden widgets", function (assert) {
+    const hidden = this.findField("question-1");
+    const visible = this.findField("float");
+    hidden.question.raw.meta.widgetOverride = "cf-field/input/hidden";
+    hidden.answer.value = "changed";
+    visible.answer.value = 2;
+
+    const item = (fields, pk) =>
+      new NavigationItem({
+        fieldset: { fields, pk },
+        navigation: {},
+        owner: this.owner,
+      });
+
+    assert.strictEqual(item([hidden], "hidden").compareFieldsetState, "equal");
+    assert.strictEqual(
+      item([hidden, visible], "visible").compareFieldsetState,
+      "modified",
+    );
   });
 
   test("cf-field renders a text widget compare diff", async function (assert) {
@@ -163,6 +246,7 @@ module("Integration | Component | compare", function (hooks) {
       hbs`<CfField @field={{this.field}} @compare={{this.compare}}/>`,
     );
     assert.dom(`[name="${this.field.pk}"]`).hasValue("2.2");
+    assert.dom(`.combined-diff`).exists();
     assert.dom(`.uk-input .diff-from-version`).hasText("1.1");
     assert.dom(`.uk-input .diff-to-version`).hasText("2.2");
   });
@@ -191,6 +275,7 @@ module("Integration | Component | compare", function (hooks) {
     );
 
     assert.dom(`[name="${this.field.pk}"]`).hasValue("4.4");
+    assert.dom(`.combined-diff`).exists();
     assert.dom(`.uk-input .diff-from-version`).hasText("2.2");
     assert.dom(`.uk-input .diff-to-version`).hasText("4.4");
   });
@@ -298,6 +383,47 @@ module("Integration | Component | compare", function (hooks) {
         `.diff-version .diff-to-version [name="${this.field.pk}"][value="checkbox-d"]`,
       )
       .isChecked();
+  });
+
+  test("matches recreated rows once and reserves retained rows by ID", function (assert) {
+    this.field = this.findField("table");
+    const [first, second] = cloneDeep(this.field.answer.historical.tableValue);
+    first.answers.edges[0].node.historyId = "new-revision";
+    this.set("field.question.raw.rowForm", first.form);
+    this.set("field.answer.raw.tableValue", [
+      { ...first, id: btoa("Document:new-first"), historyType: "~" },
+      { ...first, id: btoa("Document:duplicate-first"), historyType: "~" },
+      { ...second, id: btoa("Document:duplicate-second"), historyType: "~" },
+      second,
+    ]);
+
+    assert.deepEqual(
+      this.field.answer.value.map((row) => row.raw.historyType),
+      ["=", "+", "+", "="],
+    );
+  });
+
+  test("marks rows missing from the later table as removed", async function (assert) {
+    this.field = this.findField("table");
+    const rows = cloneDeep(this.field.answer.historical.tableValue);
+    this.set("field.question.raw.rowForm", rows[0].form);
+    this.set("field.answer.raw.tableValue", [rows[0]]);
+
+    await render(
+      hbs`<CfField @field={{this.field}} @compare={{this.compare}}/>`,
+    );
+
+    assert.dom(".diff-version tbody tr").exists({ count: 2 });
+    assert.dom(".diff-version tbody tr.diff-removed").exists({ count: 1 });
+    assert.strictEqual(this.field.answer.value[1].raw.id, rows[1].id);
+
+    this.set("field.answer.raw.tableValue", []);
+    await settled();
+    assert.dom(".diff-version tbody tr.diff-removed").exists({ count: 2 });
+
+    this.set("field.answer.raw.tableValue", null);
+    await settled();
+    assert.dom(".diff-version tbody tr.diff-removed").exists({ count: 2 });
   });
 
   test("cf-field renders a table widget compare diff", async function (assert) {

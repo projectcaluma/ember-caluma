@@ -32,6 +32,8 @@ export default class CfFieldInputCompareComponent extends Component {
       const compareOptions = {
         TextQuestion: { combined: true },
         IntegerQuestion: { combined: true },
+        FloatQuestion: { combined: true },
+        CalculatedFloatQuestion: { combined: true },
         MultipleChoiceQuestion: { combined: true },
         ChoiceQuestion: { combined: true },
         DateQuestion: { combined: true },
