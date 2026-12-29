@@ -8,7 +8,10 @@ import { decodeId } from "@projectcaluma/ember-core/helpers/decode-id";
 import { NavigationItem } from "@projectcaluma/ember-form/lib/navigation";
 import { parseDocument } from "@projectcaluma/ember-form/lib/parsers";
 import { setupRenderingTest } from "dummy/tests/helpers";
-import { rawHistoricalDocumentWithCase } from "dummy/tests/unit/lib/data";
+import {
+  rawDocumentWithCase,
+  rawHistoricalDocumentWithCase,
+} from "dummy/tests/unit/lib/data";
 
 module("Integration | Component | compare", function (hooks) {
   setupRenderingTest(hooks);
@@ -85,14 +88,15 @@ module("Integration | Component | compare", function (hooks) {
       }),
     );
 
-    this.rawDocument = new (this.owner.factoryFor(
-      "caluma-model:document",
-    ).class)({
-      raw: parseDocument(this.rawHistoricalDocument),
-      historicalDocument: parseDocument(this.rawHistoricalDocument),
-      compare: this.compare,
-      owner: this.owner,
-    });
+    const Document = this.owner.factoryFor("caluma-model:document").class;
+    this.buildComparison = () =>
+      new Document({
+        raw: parseDocument(this.rawHistoricalDocument),
+        historicalDocument: parseDocument(this.rawHistoricalDocument),
+        compare: this.compare,
+        owner: this.owner,
+      });
+    this.rawDocument = this.buildComparison();
     this.documentId = decodeId(this.rawHistoricalDocument.id);
 
     this.findField = (questionSlug) => {
@@ -100,6 +104,63 @@ module("Integration | Component | compare", function (hooks) {
         (f) => f.raw.question.slug === questionSlug,
       );
     };
+  });
+
+  test("compare mode caches only definitions and ignores cached regular answers", function (assert) {
+    const store = this.owner.lookup("service:caluma-store");
+    const historicalField = this.findField("question-1");
+    const { fieldset, question, answer } = historicalField;
+    const { form } = fieldset;
+
+    // With an empty cache, compare mode stores only the form and question.
+    assert.strictEqual(store.find(form.storeKey), form);
+    assert.strictEqual(store.find(question.storeKey), question);
+    assert.strictEqual(store.find(this.rawDocument.storeKey), null);
+    assert.strictEqual(store.find(fieldset.storeKey), null);
+    assert.strictEqual(store.find(historicalField.storeKey), null);
+    assert.strictEqual(store.find(answer.storeKey), null);
+
+    // Cache the regular document with a changed answer and a new answer.
+    const Document = this.owner.factoryFor("caluma-model:document").class;
+    const regular = new Document({
+      raw: parseDocument({
+        ...rawDocumentWithCase,
+        id: this.rawHistoricalDocument.id,
+      }),
+      owner: this.owner,
+    });
+    const regularField = regular.findField("question-1");
+    regularField.answer.value = "regular answer";
+    assert.strictEqual(regular.findField("question-2").value, "test answer 2");
+
+    assert.strictEqual(store.find(regular.storeKey), regular);
+    assert.strictEqual(
+      store.find(regularField.fieldset.storeKey),
+      regularField.fieldset,
+    );
+    assert.strictEqual(store.find(regularField.storeKey), regularField);
+    assert.strictEqual(
+      store.find(regularField.answer.storeKey),
+      regularField.answer,
+    );
+
+    // Both revisions had only the original answer to question-1.
+    this.rawHistoricalDocument.answers.edges = [
+      {
+        node: { ...historicalField.raw.answer, id: regularField.answer.raw.id },
+      },
+    ];
+    const comparison = this.buildComparison();
+
+    // The same answer ID must still yield the historical value.
+    const changed = comparison.findField("question-1");
+    assert.strictEqual(changed.value, "test answer");
+    assert.strictEqual(changed.historicalValue, "test answer");
+
+    // Neither revision should pick up the newly cached answer.
+    const unanswered = comparison.findField("question-2");
+    assert.strictEqual(unanswered.value, null);
+    assert.strictEqual(unanswered.historicalValue, undefined);
   });
 
   test("navigation ignores changes to hidden widgets", function (assert) {

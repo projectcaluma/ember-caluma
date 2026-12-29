@@ -19,7 +19,9 @@ export default class Base {
     }
 
     registerDestructor(this, () => {
-      if (this.storeKey) {
+      // Comparison models share store keys with regular models, so deleting
+      // by key here could remove a cached regular model.
+      if (this.storeKey && !this.compare) {
         this.calumaStore.delete(this.storeKey);
       }
     });

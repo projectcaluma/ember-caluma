@@ -39,6 +39,7 @@ export class NavigationItem extends Base {
 
     this.fieldset = fieldset;
     this.navigation = navigation;
+    this.compare = fieldset.compare;
 
     this.pushIntoStore();
   }
@@ -357,6 +358,7 @@ export class Navigation extends Base {
     super({ ...args });
 
     this.document = document;
+    this.compare = document.compare;
 
     this.pushIntoStore();
 
@@ -394,7 +396,7 @@ export class Navigation extends Base {
 
       return associateDestroyableChild(
         this,
-        this.calumaStore.find(pk) ||
+        (!this.compare && this.calumaStore.find(pk)) ||
           new (owner.factoryFor("caluma-model:navigation-item").class)({
             fieldset,
             navigation: this,
